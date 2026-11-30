@@ -53,6 +53,7 @@ uv run alembic revision -m "说明" --rev-id 0002     # 新建迁移（生成 v0
 
 - 只有 `config/config.json`（不用环境变量、不用 .env），由 `src/util/config.py` 读取并用 pydantic 校验；其余调优参数是 `config.py` 里的代码常量。
 - `minio.endpoint` 以 `file://` 开头时改用本地目录存算子文件（`LocalStore`），否则连 MinIO。
+- 日志：控制台 + `logs/ei-feature-service.log`（`main.py` 的 `setup_logging()`，每天零点切分、保留 14 天，`logs/` 不入库）。
 - `gde.fake=true` 使用内存版 `FakeGdeClient`；真实 GDE SDK 尚未接入（`src/util/gde.py` 中 `SdkGdeClient` 为 TODO）。
 
 ## 架构

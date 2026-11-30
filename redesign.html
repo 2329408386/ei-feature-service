@@ -822,7 +822,7 @@ body.present .page { font-size: 1.06rem; }
     <tr><td>测试</td><td>pytest + pytest-asyncio + httpx + fakeredis</td></tr>
     <tr><td>前端</td><td>单独的仓库，不放在本仓库；页面规格见第 11 节</td></tr>
   </table></div>
-  <p><strong>运行：</strong>在根目录执行 <code>uv sync</code> 后 <code>uv run main.py</code>。一个进程同时提供 REST API 和后台计算（监听 Redis、补算重算、实时批次收尾、同步 recipe 订阅），不需要 Dockerfile，也不需要单独的 worker 进程。启动时依次：读 <code>config/config.json</code> → <code>alembic upgrade head</code>（把库升级到最新版本，已是最新则不做任何事）→ 启动后台任务 → 启动 uvicorn。多实例部署时直接多起几个，消费组和 <code>FOR UPDATE SKIP LOCKED</code> 保证不重复处理。</p>
+  <p><strong>运行：</strong>在根目录执行 <code>uv sync</code> 后 <code>uv run main.py</code>。一个进程同时提供 REST API 和后台计算（监听 Redis、补算重算、实时批次收尾、同步 recipe 订阅），不需要 Dockerfile，也不需要单独的 worker 进程。启动时依次：读 <code>config/config.json</code> → <code>alembic upgrade head</code>（把库升级到最新版本，已是最新则不做任何事）→ 启动后台任务 → 启动 uvicorn。多实例部署时直接多起几个，消费组和 <code>FOR UPDATE SKIP LOCKED</code> 保证不重复处理。日志同时输出到控制台和 <code>logs/ei-feature-service.log</code>（<code>TimedRotatingFileHandler</code> 每天零点切分，保留 14 天；只在主进程配置，uvicorn 以 <code>log_config=None</code> 启动，访问日志一并写入；同机多实例需各用自己的工作目录）。</p>
 
   <h3>2. 代码仓目录</h3>
 <pre><code>ei-feature-service/
