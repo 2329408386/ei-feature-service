@@ -63,6 +63,10 @@ ToolChamber = tuple[str, str]  # (机台, 腔室)
 class GdeClient(Protocol):
     """GDE 客户端协议。元数据方法供绑定页面（经 /api/gde 转发）和绑定校验使用。"""
 
+    @property
+    def raw(self) -> object:
+        """原生 SDK 客户端：算子经 eifeature.gde 直接调用它的只读函数（见 RAW_READONLY）。"""
+
     # ---- 元数据
     def list_fleets(self) -> list[str]:
         """全部 fleet。"""
@@ -107,10 +111,6 @@ class GdeClient(Protocol):
     ) -> tuple[list[float], list[float]]:
         """取信号曲线 (t, v)，t 为相对执行开始的秒数且升序。"""
 
-    @property
-    def raw(self) -> object:
-        """原生 SDK 客户端：算子经 eifeature.gde 直接调用它的只读函数（见 RAW_READONLY）。"""
-
 
 # 算子可以经 eifeature.gde 直接调用的原生 SDK 函数（只读）。订阅等写操作不在此列。
 # 目前与 FakeSdk 对齐；接入真实 SDK 后改成它的只读函数名，FakeSdk 同步改名。
@@ -136,12 +136,16 @@ class SdkGdeClient:
     TODO: 数据底座确认 SDK 包名和函数后实现。约定：
       - 网络错误 / 5xx / 超时 统一转成 GdeUnavailable；
       - 资源不存在转成 GdeNotFound；
-      - trace 返回 (t, v)，t 为相对执行开始的秒数且升序。
+      - trace 返回 (t, v)，t 为相对执行开始的秒数且升序；
+      - 在 __init__ 中创建原生客户端：self.sdk = gde_sdk.Client(**sdk_config)，raw 返回它。
     """
 
     def __init__(self, sdk_config: dict):
         self.sdk_config = sdk_config
-        self.sdk = None  # TODO: 接入 SDK 后在此创建原生客户端：self.sdk = gde_sdk.Client(**sdk_config)
+        self.sdk = None  # 原生 SDK 客户端，接入后在此创建（见类说明）
+
+    def __getattr__(self, name: str):
+        raise NotImplementedError(f"TODO: GDE SDK 尚未接入，无法调用 {name}；本地开发请在 config.json 设置 gde.fake=true")
 
     @property
     def raw(self):
@@ -149,9 +153,6 @@ class SdkGdeClient:
         if self.sdk is None:
             raise NotImplementedError("TODO: GDE SDK 尚未接入；本地开发请在 config.json 设置 gde.fake=true")
         return self.sdk
-
-    def __getattr__(self, name: str):
-        raise NotImplementedError(f"TODO: GDE SDK 尚未接入，无法调用 {name}；本地开发请在 config.json 设置 gde.fake=true")
 
 
 # ====================================================================== 内存实现
