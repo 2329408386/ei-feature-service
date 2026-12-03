@@ -1172,7 +1172,7 @@ active  --新修订生效----------------&gt; superseded
     <li>operator.json：<code>name</code> 规则同特征 id；<code>desc</code> 1~200 字；其他键原样保存。</li>
     <li>code_file（指定时）：匹配 <code>^[A-Za-z_][A-Za-z0-9_]{0,63}\.py$</code>。</li>
     <li>代码：UTF-8 ≤ 256 KB，能 <code>ast.parse</code>；模块顶层定义 <code>def fetch(run_id)</code> 和 <code>def compute(data)</code>，各恰好一个位置参数。</li>
-    <li>import 白名单：<code>eifeature</code>、<code>math</code>、<code>statistics</code>、<code>numpy</code>、<code>typing</code>、<code>dataclasses</code>、<code>functools</code>、<code>itertools</code>、<code>collections</code>。禁止名称：<code>open</code> <code>exec</code> <code>eval</code> <code>compile</code> <code>__import__</code> <code>globals</code> <code>locals</code> <code>input</code> <code>breakpoint</code>，以及任何以双下划线开头的属性访问。</li>
+    <li>import 白名单：<code>eifeature</code>、<code>math</code>、<code>statistics</code>、<code>numpy</code>、<code>typing</code>、<code>dataclasses</code>、<code>functools</code>、<code>itertools</code>、<code>collections</code>、<code>datetime</code>。禁止名称：<code>open</code> <code>exec</code> <code>eval</code> <code>compile</code> <code>__import__</code> <code>globals</code> <code>locals</code> <code>input</code> <code>breakpoint</code>，以及任何以下划线开头的属性访问（单下划线也禁止，防止经 <code>gde._client</code> 绕过只读白名单）。</li>
   </ul>
 <div class="file">src/eifeature 对外接口</div>
 <pre><code><span class="k">class</span> Skip(Exception):
@@ -1194,6 +1194,10 @@ active  --新修订生效----------------&gt; superseded
     <span class="k">def</span> run_info(run_id: str) -&gt; Run
     <span class="k">def</span> trace(run_id: str, signal: str, unit: str | None = None) -&gt; Series
         <span class="c"># 信号不存在抛 Skip("MISSING_SIGNAL")；单位换算由 SDK 完成，不支持的单位抛 Skip("BAD_UNIT")</span>
+    <span class="c"># 原生 SDK 函数：gde.&lt;name&gt;(...) 不是上面两个封装函数时，经模块 __getattr__ 转发给 GdeClient.raw（原生 SDK 客户端）。</span>
+    <span class="c"># 只开放 RAW_READONLY（src/util/gde.py）里的只读函数，其他名称抛 AttributeError（记 FETCH_ERROR）；返回 SDK 自己的结构。</span>
+    <span class="c"># FakeSdk 目前提供 get_run(run_id) -&gt; dict、get_runs(recipe, start, end, chamber=None) -&gt; list[dict]、get_trace(run_id, signal, unit=None) -&gt; {"t", "v"}；</span>
+    <span class="c"># 接入真实 SDK 后 RAW_READONLY 改成它的只读函数名，FakeSdk 同步改名。示例：test/fixtures/pressure_vs_history/compute.py</span>
 
 <span class="k">class</span> ops:                             <span class="c"># 参数接受 Series 或 {"t": [...], "v": [...]}</span>
     <span class="k">def</span> dedup(s) -&gt; Series               <span class="c"># 去掉重复时间戳，保留第一个</span>
@@ -1222,7 +1226,11 @@ active  --新修订生效----------------&gt; superseded
     <span class="k">def</span> list_runs(self, recipe: str, start: datetime, end: datetime, chamber: str | None = None) -&gt; list[Run]  <span class="c"># 按 end_at 升序</span>
     <span class="k">def</span> run_info(self, run_id: str) -&gt; Run
     <span class="k">def</span> trace(self, run_id: str, signal: str, unit: str | None, timeout_s: float) -&gt; Series
+    <span class="c"># 原生 SDK 客户端：SdkGdeClient 在 __init__ 里按 config.gde.sdk 创建并持有（self.sdk），FakeGdeClient 返回 FakeSdk</span>
+    @property
+    <span class="k">def</span> raw(self) -&gt; object
 
+<span class="c"># 算子直接调用原生 SDK 时抛的是 SDK 自己的异常：沙箱用 sdk_error(e) 翻译成 GdeUnavailable / GdeNotFound，不认识的记 FETCH_ERROR。</span>
 <span class="c"># 所有方法失败时抛 GdeUnavailable（网络、5xx、超时）或 GdeNotFound（run / 信号 / fleet / 腔室 / recipe 不存在）。</span>
 <span class="c"># SDK 是同步库：在 async 代码中通过 asyncio.to_thread 调用。</span>
 <span class="c"># FakeGdeClient：FLEET-ETCH-A = ETCH-01（CH-A01、CH-A02），FLEET-ETCH-B = ETCH-02（CH-B02）；元数据不区分时间范围，list_runs 不返回晚于当前时间的执行；</span>
@@ -1237,6 +1245,7 @@ fetch 抛 Skip(r)              -&gt; reason = r
 fetch 抛 GdeNotFound          -&gt; reason = "MISSING_DATA"
 fetch 抛 GdeUnavailable       -&gt; 不写结果，交给上层重试（计入熔断）
 fetch 超过 FETCH_TIMEOUT_S    -&gt; reason = "FETCH_TIMEOUT"
+fetch 抛原生 SDK 异常         -&gt; 先经 sdk_error 翻译，再按上面两行处理；翻译不了的按下一行
 fetch 抛其他异常              -&gt; reason = "FETCH_ERROR",   reason_detail = 异常类型 + 消息（截断 1 KB）
 compute 抛 Skip(r)            -&gt; reason = r
 compute 超时 / 异常 / 非有限数 -&gt; reason = "COMPUTE_ERROR", reason_detail 同上
@@ -1761,7 +1770,7 @@ FLOW = {<span class="s">"CH-A01"</span>: <span class="s">"MFC_12_Flow_pv"</span>
   <p class="muted">实时计算的结果按小时归为一个计算批次（这一小时内绑定修订变化时另起一个批次）；每次补算、重算各记一个批次。</p>
 
   <h3>控制并发度</h3>
-  <p class="muted">每个执行的每个特征都会经 SDK 查询一次 ClickHouse，腔室和特征一多，查询量成倍增长。所有取数都经过 <code>eifeature.gde</code>（对 GDE SDK 的一层封装），在这里统一控制：</p>
+  <p class="muted">每个执行的每个特征都会经 SDK 查询一次 ClickHouse，腔室和特征一多，查询量成倍增长。所有取数都经过 <code>eifeature.gde</code>（封装函数，或转发到原生 SDK 的只读函数），在沙箱和这里统一控制：</p>
   <div class="table-wrap">
   <table>
   <tr><th>手段</th><th>做法</th><th>默认值（示例）</th></tr>

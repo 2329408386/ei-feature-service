@@ -24,7 +24,7 @@ from functools import cache
 from pebble import ProcessExpired, ProcessPool
 
 from src.util.config import COMPUTE_TIMEOUT_S, FETCH_TIMEOUT_S, SANDBOX_PROCESSES, settings
-from src.util.gde import GdeNotFound, GdeUnavailable, make_gde
+from src.util.gde import GdeNotFound, GdeUnavailable, make_gde, sdk_error
 from src.util.storage import local_operator
 
 DETAIL_MAX = 1024  # reason_detail 最长 1 KB
@@ -143,8 +143,12 @@ def _fetch(r: RunResult, module, run_id: str, gde_json: str, seconds: float):
         r.reason, r.reason_detail = "MISSING_DATA", _detail(e)
     except GdeUnavailable:
         raise
-    except Exception as e:
-        r.reason, r.reason_detail = "FETCH_ERROR", _detail(e)
+    except Exception as e:  # 算子直接调用原生 SDK 时抛的是 SDK 自己的异常，先翻译
+        err = sdk_error(e)
+        if isinstance(err, GdeUnavailable):
+            raise err from e
+        r.reason = "MISSING_DATA" if isinstance(err, GdeNotFound) else "FETCH_ERROR"
+        r.reason_detail = _detail(e)
     finally:
         eif_gde.bind(None)
         r.fetch_ms = int((time.perf_counter() - t0) * 1000)

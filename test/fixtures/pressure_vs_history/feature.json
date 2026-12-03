@@ -1,0 +1,7 @@
+{
+  "id": "pressure_vs_history",
+  "name": "腔压历史偏差",
+  "version": "1.0.0",
+  "desc": "本次执行主刻蚀步骤腔压均值相对同腔室近期执行的偏差",
+  "output": {"unit": "Torr"}
+}

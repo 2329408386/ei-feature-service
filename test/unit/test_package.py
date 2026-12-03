@@ -57,6 +57,18 @@ def test_forbidden_imports_names_and_dunders():
     assert any("__class__" in m for m in errs)
 
 
+def test_private_attribute_is_forbidden():
+    errs = messages(code=CODE + "x = gde._client\n")
+    assert any("_client" in m for m in errs)
+
+
+def test_raw_gde_sample_is_valid():
+    from test.conftest import load_sample
+
+    feature, operator, code = load_sample("pressure_vs_history")
+    assert check_feature_spec(feature) == [] and check_operator(operator, code, "history_v1.py") == []
+
+
 def test_syntax_error_has_line():
     errors = check_code("def fetch(run_id):\n  return (\n")
     assert errors[0]["file"] == "compute.py" and errors[0]["line"]

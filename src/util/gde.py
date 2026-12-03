@@ -13,7 +13,7 @@ import random
 import re
 import threading
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from functools import cache
 from typing import Literal, Protocol
@@ -107,6 +107,27 @@ class GdeClient(Protocol):
     ) -> tuple[list[float], list[float]]:
         """取信号曲线 (t, v)，t 为相对执行开始的秒数且升序。"""
 
+    @property
+    def raw(self) -> object:
+        """原生 SDK 客户端：算子经 eifeature.gde 直接调用它的只读函数（见 RAW_READONLY）。"""
+
+
+# 算子可以经 eifeature.gde 直接调用的原生 SDK 函数（只读）。订阅等写操作不在此列。
+# 目前与 FakeSdk 对齐；接入真实 SDK 后改成它的只读函数名，FakeSdk 同步改名。
+RAW_READONLY = frozenset({"get_run", "get_runs", "get_trace"})
+
+
+def sdk_error(e: BaseException) -> GdeError | None:
+    """把原生 SDK 抛出的异常翻译成 GdeUnavailable / GdeNotFound；不认识的返回 None（记为 FETCH_ERROR）。
+
+    TODO: 接入 SDK 后按其异常类型补全：网络错误 / 5xx / 超时 -> GdeUnavailable，资源不存在 -> GdeNotFound。
+    """
+    if isinstance(e, GdeError):
+        return e
+    if isinstance(e, (ConnectionError, TimeoutError)):
+        return GdeUnavailable(str(e))
+    return None
+
 
 # ====================================================================== 真实 SDK
 class SdkGdeClient:
@@ -119,7 +140,15 @@ class SdkGdeClient:
     """
 
     def __init__(self, sdk_config: dict):
-        self.sdk_config = sdk_config  # 接入 SDK 后在此创建客户端：self.sdk = gde_sdk.Client(**sdk_config)
+        self.sdk_config = sdk_config
+        self.sdk = None  # TODO: 接入 SDK 后在此创建原生客户端：self.sdk = gde_sdk.Client(**sdk_config)
+
+    @property
+    def raw(self):
+        """原生 SDK 客户端，供算子直接调用。"""
+        if self.sdk is None:
+            raise NotImplementedError("TODO: GDE SDK 尚未接入；本地开发请在 config.json 设置 gde.fake=true")
+        return self.sdk
 
     def __getattr__(self, name: str):
         raise NotImplementedError(f"TODO: GDE SDK 尚未接入，无法调用 {name}；本地开发请在 config.json 设置 gde.fake=true")
@@ -169,6 +198,12 @@ class FakeGdeClient:
         self.fail_next = 0
         self._ids = itertools.count(1)
         self._lock = threading.Lock()
+        self._raw = FakeSdk(self)
+
+    @property
+    def raw(self) -> "FakeSdk":
+        """见 GdeClient.raw。"""
+        return self._raw
 
     # ---- 元数据
     @staticmethod
@@ -287,6 +322,30 @@ class FakeGdeClient:
             lot=f"L{n % 900 + 100}", wafer=f"W{n % 10000:04d}",
             start_at=end_at - timedelta(seconds=FAKE_STEPS[-1].end_s), end_at=end_at, steps=list(FAKE_STEPS),
         )
+
+
+class FakeSdk:
+    """模拟“原生 GDE SDK”的只读接口，供算子经 eifeature.gde 直接调用。
+
+    故意使用与 GdeClient 不同的函数名和返回结构（dict，而不是 Run / Series），
+    以便和真实 SDK 一样区分“原生接口”和 eifeature 的封装函数。数据来自 FakeGdeClient。
+    """
+
+    def __init__(self, client: "FakeGdeClient"):
+        self._c = client
+
+    def get_run(self, run_id: str) -> dict:
+        """单次执行的元数据。"""
+        return asdict(self._c.run_info(run_id))
+
+    def get_runs(self, recipe: str, start: datetime, end: datetime, chamber: str | None = None) -> list[dict]:
+        """recipe 在 [start, end) 内的执行，按结束时间升序。"""
+        return [asdict(r) for r in self._c.list_runs(recipe, start, end, chamber)]
+
+    def get_trace(self, run_id: str, signal: str, unit: str | None = None) -> dict:
+        """整次执行的信号曲线 {"t": [...], "v": [...]}，不按步骤截取。"""
+        t, v = self._c.trace(run_id, signal, unit, 30.0)
+        return {"t": t, "v": v}
 
 
 # ====================================================================== 获取客户端

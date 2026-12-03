@@ -63,7 +63,7 @@ uv run alembic revision -m "说明" --rev-id 0002     # 新建迁移（生成 v0
 - `src/api/` — FastAPI 路由（features / operators / bindings / gde / schedules / batches / values），统一前缀 `/api`；`schemas.py` 是请求/响应模型；`gde.py` 把 fleet、腔室、recipe、执行列表等元数据转发给前端（绑定页、试跑选 run_id）。
 - `src/service/` — 业务逻辑：`feature.py`（特征，新版本发布时旧版本自动下线；restore / remove）、`operator.py`（算子，按 ID 再提交版本 +1；restore / remove）、`review.py`（共用状态流转，含 restore、check_removable）、`binding.py`（按算子的绑定修订，spec 只有 recipes 列表）、`subscription.py`（`recipe_subscription` 按 recipe 汇总 wanted、对账同步 GDE 订阅）、`meta.py`（`feature_meta`/`operator_meta` 显示名称，PATCH 直接改、不评审；特征关联机台 = 生效绑定 recipe 经 GDE 反查，带 60 秒缓存）、`schedule.py`（以 recipe 为键；`/schedules/tree` 为 特征 → 算子 → recipe → 机台腔室）、批次（按 recipe，覆盖全部腔室）、取值。
 - `src/engine/` — 后台计算：`live.py` 消费 Redis Stream `gde:run:done` 做实时计算；`batch_runner.py` 补算/重算；`sandbox.py` 用 pebble 进程池隔离执行算子代码；`writer.py` 写结果；`jobs.py` 定时任务：实时批次收尾 + 每分钟同步未同步的 recipe 订阅。后台任务由 `_supervise` 包装，异常 10 秒后重启。
-- `src/eifeature/` — 算子运行库（算子代码里 `from eifeature import gde, ops, Skip`）：`fetch(run_id)` 取数，`compute(data)` 纯计算，数据不合格 `raise Skip("REASON_CODE")`。
+- `src/eifeature/` — 算子运行库（算子代码里 `from eifeature import gde, ops, Skip`）：`fetch(run_id)` 取数，`compute(data)` 纯计算，数据不合格 `raise Skip("REASON_CODE")`。`gde.run_info/trace` 是封装函数；其他 `gde.<name>` 转发给原生 SDK（`GdeClient.raw`），只开放 `src/util/gde.py` 的 `RAW_READONLY` 只读函数，示例见 `test/fixtures/pressure_vs_history/`。
 - `src/model/` — `migrations/`（Alembic，见下文“数据库迁移”），`tables.py` 为 SQLAlchemy ORM 模型（DeclarativeBase，只做映射，不建表）。
 - `src/util/` — config、db（异步引擎、`session()` 事务、`lock()` advisory lock）、storage（MinIO/本地，对象键 `features/{feature_id}/operators/{name}/{version}/`）、auth、errors、stream、gde 等。
 
