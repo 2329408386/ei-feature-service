@@ -1,5 +1,6 @@
 """沙箱子进程函数：直接在当前进程调用 _fetch / _compute / _execute，覆盖各分支和耗时统计。"""
 
+import itertools
 from types import SimpleNamespace
 
 import pytest
@@ -155,16 +156,17 @@ def compute(data):
 """
 
 
+_seq = itertools.count(1)  # 模块缓存键全进程唯一：sb._modules 跨测试共享，不能用 id(tmp_path)（对象回收后 id 会被复用）
+
+
 @pytest.fixture
 def execute(tmp_path):
-    n = {"i": 0}
-
     def run(fetch: str, compute: str, run_id: str = "RUN-0338", timeouts=(2, 2)):
-        n["i"] += 1
-        d = tmp_path / f"pkg{n['i']}"
+        i = next(_seq)
+        d = tmp_path / f"pkg{i}"
         d.mkdir()
         (d / "calc.py").write_text(CODE.format(fetch="    " + fetch, compute="    " + compute))
-        return sb._execute(str(d / "calc.py"), f"eif_test_inproc_{id(tmp_path)}_{n['i']}", run_id, GDE_JSON, timeouts)
+        return sb._execute(str(d / "calc.py"), f"eif_test_inproc_{i}", run_id, GDE_JSON, timeouts)
 
     return run
 
@@ -204,7 +206,7 @@ def test_execute_reuses_loaded_module(tmp_path):
     d = tmp_path / "pkg"
     d.mkdir()
     (d / "calc.py").write_text(CODE.format(fetch="    return {}", compute="    return 1"))
-    key = f"eif_test_reuse_{id(tmp_path)}"
+    key = f"eif_test_reuse_{next(_seq)}"
     assert sb._execute(str(d / "calc.py"), key, "RUN-0338", GDE_JSON, (2, 2))["value"] == 1.0
     (d / "calc.py").write_text(CODE.format(fetch="    return {}", compute="    return 2"))
     assert sb._execute(str(d / "calc.py"), key, "RUN-0338", GDE_JSON, (2, 2))["value"] == 1.0  # 同 key 不重新加载
