@@ -17,7 +17,7 @@ CODE_FILE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}\.py$")
 CODE_MAX_BYTES = 256 * 1024
 ALLOWED_IMPORTS = {
     "eifeature", "math", "statistics", "numpy", "typing", "dataclasses", "functools", "itertools", "collections",
-    "datetime",
+    "datetime", "datalake_python_sdk",  # datalake_python_sdk：原生 GDE SDK，只能在 fetch 中调用
 }
 FORBIDDEN_NAMES = {"open", "exec", "eval", "compile", "__import__", "globals", "locals", "input", "breakpoint"}
 FEATURE_FILE, OPERATOR_FILE = "feature.json", "operator.json"
@@ -121,7 +121,7 @@ def _check_node(node: ast.AST, file: str) -> list[dict]:
     if isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
         return [_err(file, f"不允许使用 {node.id}", node.lineno)]
     if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
-        # 单下划线也禁止：否则 gde._client 能绕过只读白名单拿到服务内部的 GdeClient
+        # 单下划线也禁止：否则 gde._client 能拿到服务内部的 GdeClient（含订阅等写操作）
         return [_err(file, f"不允许访问下划线开头的属性 {node.attr}", node.lineno)]
     return []
 

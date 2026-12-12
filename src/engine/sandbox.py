@@ -180,7 +180,11 @@ def _execute(code_path: str, key: str, run_id: str, gde_json: str, timeouts: tup
     """子进程入口：返回 RunResult 的字段；GDE 不可用时返回 {"unavailable": 说明}。timeouts 为 (fetch 秒, compute 秒)。"""
     fetch_s, compute_s = timeouts
     r = RunResult()
-    module = _load(code_path, key)
+    try:
+        module = _load(code_path, key)
+    except Exception as e:  # 模块顶层出错，如 import 的 SDK 未安装
+        r.reason, r.reason_detail = "FETCH_ERROR", _detail(e)
+        return r.__dict__
     try:
         data = _fetch(r, module, run_id, gde_json, fetch_s)
     except GdeUnavailable as e:

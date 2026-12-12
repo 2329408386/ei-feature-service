@@ -62,11 +62,9 @@ def test_private_attribute_is_forbidden():
     assert any("_client" in m for m in errs)
 
 
-def test_raw_gde_sample_is_valid():
-    from test.conftest import load_sample
-
-    feature, operator, code = load_sample("pressure_vs_history")
-    assert check_feature_spec(feature) == [] and check_operator(operator, code, "history_v1.py") == []
+def test_datalake_sdk_import_is_allowed():
+    sdk = "from datalake_python_sdk.service.obs_file.query_signal_data_service import SignalDataService\n"
+    assert check_code(sdk + CODE) == []
 
 
 def test_syntax_error_has_line():

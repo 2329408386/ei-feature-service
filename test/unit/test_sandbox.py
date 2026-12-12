@@ -45,19 +45,11 @@ async def test_sample_operator(sandbox, package, sample):
     assert set(r.data_summary) == {"actual", "setpoint"}
 
 
-async def test_raw_gde_sample_operator(sandbox, package):
-    """示例算子混用封装函数和原生 GDE 接口。"""
-    from test.conftest import load_sample
-
-    *_, code = load_sample("pressure_vs_history")
-    r = await sandbox.run(package("pressure_vs_history", b"{}", code.encode(), "history_v1.py"), "RUN-0338")
-    assert r.reason is None and isinstance(r.value, float)
-    assert set(r.data_summary) == {"now"}  # past 是列表，不进摘要
-
-
-async def test_raw_gde_call(sandbox, package):
-    r = await run(sandbox, package, "return gde.get_trace(run_id, 'GasFlow_Ar')", "return len(data['v'])")
-    assert r.reason is None and r.value > 0
+async def test_module_import_error(sandbox, package):
+    """算子顶层 import 失败（如 SDK 未安装）记 FETCH_ERROR，不影响沙箱。"""
+    code = "import datalake_python_sdk_not_installed\n" + FETCH.format(fetch="    return {}", compute="    return 1")
+    r = await sandbox.run(package("t_import", b"{}", code.encode()), "RUN-0338")
+    assert r.reason == "FETCH_ERROR" and "No module named" in r.reason_detail
 
 
 @pytest.mark.parametrize(
@@ -69,11 +61,9 @@ async def test_raw_gde_call(sandbox, package):
         ("raise ValueError('boom')", "return 1", "RUN-0338", "FETCH_ERROR"),
         ("while True: pass", "return 1", "RUN-0338", "FETCH_TIMEOUT"),
         ("return {}", "return gde.run_info('RUN-0338')", "RUN-0338", "COMPUTE_ERROR"),  # compute 不能取数
+        ("return gde.subscribe('RCP-0432')", "return 1", "RUN-0338", "FETCH_ERROR"),  # gde 不开放写操作
         ("return {}", "return float('nan')", "RUN-0338", "COMPUTE_ERROR"),
         ("return {}", "raise Skip('bad reason')", "RUN-0338", "COMPUTE_ERROR"),
-        ("return gde.subscribe('RCP-0432')", "return 1", "RUN-0338", "FETCH_ERROR"),  # 原生写操作不开放
-        ("return gde.get_trace(run_id, 'MISSING_X')", "return 1", "RUN-0338", "MISSING_DATA"),  # 原生异常翻译
-        ("return {}", "return gde.get_run('RUN-0338')", "RUN-0338", "COMPUTE_ERROR"),  # compute 不能调原生接口
     ],
 )
 async def test_reasons(sandbox, package, monkeypatch, fetch, compute, run_id, reason):
