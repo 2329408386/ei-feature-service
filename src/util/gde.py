@@ -8,10 +8,10 @@
 所有方法都是同步的；在 async 代码里用 asyncio.to_thread 调用。
 """
 
-import itertools
 import random
 import re
 import threading
+import uuid
 import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -179,7 +179,6 @@ class FakeGdeClient:
         }
         self.subs: dict[str, dict] = {}
         self.fail_next = 0
-        self._ids = itertools.count(1)
         self._lock = threading.Lock()
 
     # ---- 元数据
@@ -213,8 +212,8 @@ class FakeGdeClient:
 
     # ---- 订阅
     def subscribe(self, recipe):
-        """见 GdeClient.subscribe。"""
-        sub_id = f"gde-sub-{next(self._ids):04d}"
+        """见 GdeClient.subscribe。用随机 ID：计数器重启后从 1 开始，会与库里留下的订阅 ID 撞号。"""
+        sub_id = f"gde-sub-{uuid.uuid4().hex[:12]}"
         self.subs[sub_id] = {"recipe": recipe, "status": "running"}
         return sub_id
 
